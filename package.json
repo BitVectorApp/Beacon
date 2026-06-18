@@ -1,0 +1,30 @@
+{
+  "name": "@bitvector/navigator-mcp",
+  "version": "1.0.0",
+  "description": "",
+  "main": "dist/index.js",
+  "scripts": {
+    "build": "tsup",
+    "test": "npm run build && npm run build:test && node --test tests/*.test.mjs",
+    "build:test": "tsup src/auth.ts src/api.ts --format esm --platform node --target node18 --no-splitting --no-config --clean=false",
+    "build-run": "npm run build && node dist/index.js",
+    "dev": "tsup --watch --onSuccess 'node --env-file=.env dist/index.js'"
+  },
+  "bin": {
+    "navigator-mcp": "./dist/index.js"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.29.0",
+    "dotenv": "^17.4.2",
+    "open": "^11.0.0",
+    "zod": "^4.4.2"
+  },
+  "devDependencies": {
+    "@types/node": "^25.6.0",
+    "ts-node": "^10.9.2",
+    "tsup": "^8.5.1",
+    "typescript": "^5.5.3"
+  },
+  "type": "module",
+  "private": true
+}
