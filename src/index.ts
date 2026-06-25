@@ -9,6 +9,7 @@ import { debug } from "./utils.js"
 import {registerTools} from "./tools/index.js"
 import { getWorkflows } from "./cache/workflows.js"
 import {startNavigatorHttpServer} from "./http.js"
+import { navigatorUpdates } from "./navigatorUpdates.js"
 
 export async function createNavigatorMcpServer(): Promise<McpServer> {
   const server = new McpServer({
@@ -28,6 +29,7 @@ debug(`Using Navigator Base URL: ${NAVIGATOR_BASE}`)
 try {
   await ensureAuthenticated({ interactive: true })
   debug("Navigator authentication is ready")
+  navigatorUpdates.start()
 } catch (error) {
   console.error(`[navigator-mcp] Failed to authenticate with Navigator: ${String(error)}`)
   process.exit(1)

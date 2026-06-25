@@ -116,26 +116,26 @@ export interface GraydientDiffusionRequestParameters {
    */
   model_name: string
   prompt: string
-  negative_prompt?: string
-  width?: number
-  height?: number
-  steps?: number
-  cfg_scale?: number
-  seed?: number
-  num_images?: number
-  init_image?: string
-  init_video?: string
-  sampler_name?: string
-  workflow?: GraydientWorkflowInvocation
-  is_raw_request?: boolean // Automatically set to true server-side if workflow is provided
-  category_id?: number | null
-  is_sensitive?: boolean
-  skill_slug?: string
+  negative_prompt?: string | undefined
+  width?: number | undefined
+  height?: number | undefined
+  steps?: number | undefined
+  cfg_scale?: number | undefined
+  seed?: number | undefined
+  num_images?: number | undefined
+  init_image?: string | undefined
+  init_video?: string | undefined
+  sampler_name?: string | undefined
+  workflow?: GraydientWorkflowInvocation | undefined
+  is_raw_request?: boolean | undefined // Automatically set to true server-side if workflow is provided
+  category_id?: number | null | undefined
+  is_sensitive?: boolean | undefined
+  skill_slug?: string | undefined
 }
 
 export interface GraydientWorkflowInvocation {
   workflow_name: string
-  parameters: Record<string, string>
+  parameters: Record<string, string | number | boolean> | undefined
 }
 
 export enum RenderSubmitErrorType {
