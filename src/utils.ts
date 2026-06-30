@@ -1,7 +1,9 @@
 import os from "node:os";
 import path from "node:path"
 import {WorkflowCapability} from "@/tools/models/types.js"
-import type {GraydientWorkflow} from "@/tools/models/types.js"
+import type {DiffusionModel, GraydientDiffusionModelMetadata, GraydientWorkflow} from "@/tools/models/types.js"
+import { getModels } from "@/cache/models.js";
+import { getWorkflows } from "@/cache/workflows.js";
 
 export function debug(message: string, ...args: unknown[]): void {
   if (process.env.NAVIGATOR_MCP_DEBUG === "1") {
@@ -81,4 +83,17 @@ export function getWorkflowLoraFamilies(workflow: GraydientWorkflow): string[] {
 
 export function getWorkflowLoraSlotCount(workflow: GraydientWorkflow): number {
   return workflow.concept_mapping.filter((conceptField) => conceptField.allow_dynamic).length
+}
+
+export type Renderer = GraydientWorkflow | DiffusionModel<GraydientDiffusionModelMetadata> | undefined
+
+export async function findRenderer(name: string): Promise<Renderer> {
+  const availableModels = await getModels()
+  let model = availableModels.find((model) => model.name === name)
+  if (model !== undefined) return model
+
+  const availableWorkflows = await getWorkflows()
+  let workflow = availableWorkflows.find((workflow) => workflow.name === name)
+  if (workflow !== undefined) return workflow
+  return undefined
 }
