@@ -98,7 +98,7 @@ export function registerNavigatorWorkflowDiscovery(server: McpServer) {
       `,
       annotations: {
         idempotentHint: true,
-        openWorldHint: false,
+        openWorldHint: true,
         readOnlyHint: true,
         destructiveHint: false
       },
@@ -210,6 +210,9 @@ export function registerNavigatorWorkflowDiscovery(server: McpServer) {
           }]
         }
       }
+      // TODO: Put together a banned list of field mappings to exclude from the result.
+      // Some workflow parameters are not intended to actually be sent, they exist on the backend for internal use only and aren't filtered server-side.
+      // Rather than trying to convince an LLM to ignore them, we just shouldn't provide them to the model in the first place.
       const resultObj: HighLevelWorkflowMetadata = {
         name: workflow.name,
         description: workflow.description,
