@@ -2,7 +2,7 @@ import http from "node:http"
 import { URL } from "node:url"
 import { debug, warn } from "./utils.js"
 
-export function waitForOAuthCallback(): Promise<{ code: string }> {
+export function waitForOAuthCallback(state: string): Promise<{ code: string }> {
   return new Promise((resolve, reject) => {
     const server = http.createServer((req, res) => {
       try {
@@ -18,6 +18,8 @@ export function waitForOAuthCallback(): Promise<{ code: string }> {
 
         const code = url.searchParams.get("code")
         const error = url.searchParams.get("error")
+        const receivedState = url.searchParams.get("state")
+        debug("OAuth callback received: path=%s hasCode=%s state=%s", url.pathname, Boolean(code), receivedState ?? "<missing>")
 
         if (error) {
           respondAndReject(server, res, reject, `Login failed: ${error}`)
@@ -29,7 +31,12 @@ export function waitForOAuthCallback(): Promise<{ code: string }> {
           return
         }
 
-        // TODO: OAuth state once Navigator includes it in the login redirect.
+        if (receivedState !== state) {
+          respondAndReject(server, res, reject, "State mismatch")
+          debug("State mismatch: received %d, expected %d", receivedState, state)
+          return
+        }
+
         res.writeHead(200, { "Content-Type": "text/html" })
         res.end("<h1>Login successful</h1><p>You can now close this tab and return to your MCP client.</p>")
         server.close()

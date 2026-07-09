@@ -2,6 +2,7 @@ import * as fs from "node:fs"
 import path from "node:path"
 import { NAVIGATOR_BASE, NAVIGATOR_CLIENT_ID } from "./config.js"
 import {debug, getFilePathFromConfigFolder, warn} from "./utils.js"
+import { randomBytes } from "node:crypto"
 
 const AUTH_CONFIG_FILE = "auth.json"
 const ACCESS_TOKEN_SAFETY_MS = 2 * 60 * 1000
@@ -174,12 +175,13 @@ export async function ensureAuthenticated(options: { interactive?: boolean } = {
 export async function performInteractiveLogin(): Promise<AuthConfig> {
   const { default: open } = await import("open")
   const { waitForOAuthCallback } = await import("./oauth.js")
-  const authUrl = `${NAVIGATOR_BASE}/auth/login?clientId=${encodeURIComponent(NAVIGATOR_CLIENT_ID)}`
+  const state = randomBytes(32).toString("base64url")
+  const authUrl = `${NAVIGATOR_BASE}/auth/login?clientId=${encodeURIComponent(NAVIGATOR_CLIENT_ID)}&state=${encodeURIComponent(state)}`
 
   debug("Authentication is not valid. Starting Navigator OAuth flow...")
   await open(authUrl)
   debug("Attempted to open Navigator OAuth URL. If it does not appear in your browser, copy and paste the following URL: %s", authUrl)
-  const { code } = await waitForOAuthCallback()
+  const { code } = await waitForOAuthCallback(state)
   const authConfig = await exchangeCodeForTokens(code)
   writeAuthConfig(authConfig)
   debug("Navigator OAuth completed and tokens were stored")
