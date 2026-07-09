@@ -4,6 +4,7 @@ import {getModels} from "@/cache/models.js"
 import {z} from "zod"
 import {type GraydientWorkflowFieldMapping, WorkflowCapability} from "./types.js"
 import {debug, getWorkflowCapability, getWorkflowLoraFamilies, getWorkflowLoraSlotCount} from "@/utils.js"
+import { enrichWorkflow } from "@/cache/mapping_engine.js";
 
 export function registerNavigatorWorkflowDiscovery(server: McpServer) {
   server.registerTool(
@@ -148,7 +149,8 @@ export function registerNavigatorWorkflowDiscovery(server: McpServer) {
           num_lora_slots: numLoraSlots,
           example_url: workflow.image_url,
           capability: mainCapability,
-          created_at: new Date(workflow.inserted_at)
+          created_at: new Date(workflow.inserted_at),
+          associated_skills: enrichWorkflow(workflow).associated_skills ?? []
         })
       }
 
@@ -213,7 +215,12 @@ export function registerNavigatorWorkflowDiscovery(server: McpServer) {
       // TODO: Put together a banned list of field mappings to exclude from the result.
       // Some workflow parameters are not intended to actually be sent, they exist on the backend for internal use only and aren't filtered server-side.
       // Rather than trying to convince an LLM to ignore them, we just shouldn't provide them to the model in the first place.
-      const resultObj: HighLevelWorkflowMetadata = {
+      const associated_skills = enrichWorkflow(workflow).associated_skills ?? []
+      let hint = undefined
+      if (associated_skills.length > 0) {
+        hint = `This workflow is associated with the following skills: ${associated_skills.join(", ")}. It might be worth using the \`skill_view\` tool to learn more about how these workflows might be used, such as prompting guides/tips.`
+      }
+      const resultObj: HighLevelWorkflowMetadata & { "hint"?: string | undefined } = {
         name: workflow.name,
         description: workflow.description,
         example_url: workflow.image_url,
@@ -221,7 +228,9 @@ export function registerNavigatorWorkflowDiscovery(server: McpServer) {
         supported_lora_families: getWorkflowLoraFamilies(workflow),
         num_lora_slots: getWorkflowLoraSlotCount(workflow),
         created_at: new Date(workflow.inserted_at),
-        fields: workflow.field_mapping
+        fields: workflow.field_mapping,
+        associated_skills: enrichWorkflow(workflow).associated_skills ?? [],
+        hint
       }
       return {
         content: [{
@@ -248,6 +257,7 @@ interface HighLevelWorkflowMetadata {
   num_lora_slots: number
   fields?: GraydientWorkflowFieldMapping[] // Also only provided in the full `get_workflow_metadata` tool
   created_at: Date
+  associated_skills?: string[]
 }
 
 interface WorkflowQueryResults {

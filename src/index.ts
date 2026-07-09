@@ -10,6 +10,7 @@ import {registerTools} from "./tools/index.js"
 import { getWorkflows } from "./cache/workflows.js"
 import {startNavigatorHttpServer} from "./http.js"
 import { navigatorUpdates } from "./navigatorUpdates.js"
+import { getSkills } from "@/cache/skills.js"
 
 export async function createNavigatorMcpServer(): Promise<McpServer> {
   const server = new McpServer({
@@ -37,6 +38,9 @@ try {
 
 const workflows = await getWorkflows()
 debug(`Loaded ${workflows.length} workflows`)
+
+const skills = await getSkills()
+debug(`Loaded ${skills.length} skills`)
 
 if (process.env.MCP_TRANSPORT !== undefined && process.env.MCP_TRANSPORT === "http") {
   startNavigatorHttpServer()

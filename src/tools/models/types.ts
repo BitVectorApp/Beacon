@@ -63,6 +63,7 @@ export interface GraydientWorkflow {
   field_mapping: GraydientWorkflowFieldMapping[]
   concept_mapping: GraydientWorkflowConceptMapping[]
   inserted_at: string // The server returns an ISO 8601 formatted string, but will need force converting to a Date object
+  associated_skills?: string[]
 }
 
 export enum WorkflowCapability {
@@ -166,6 +167,7 @@ export interface GraydientSkill {
   owner?: boolean
   user: SkillOwner
   version: number
+  content?: string
 }
 
 export function isSkill(item: any): item is GraydientSkill {
