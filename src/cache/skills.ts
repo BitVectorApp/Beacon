@@ -8,7 +8,7 @@ import { syncSkills as mappingSync } from "./mapping_engine.js";
 const SKILLS_CACHE_FILE_NAME = "skills.json";
 
 export async function getSkills(): Promise<GraydientSkill[]> {
-  const cachedSkills = readSkillsCache().catch(() => null);
+  const cachedSkills = await readSkillsCache().catch(() => null);
   if (!cachedSkills) {
     debug('No cached skills found, syncing...');
     await syncSkills();

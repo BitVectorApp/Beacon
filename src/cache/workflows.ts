@@ -10,7 +10,7 @@ const WORKFLOW_CACHE_FILE_NAME = "workflows.json"
 // The models list is a massive list, and on some connections can take a bit of time to sync. Workflows however are a much smaller list.
 
 export async function getWorkflows(): Promise<GraydientWorkflow[]> {
-  const cachedWorkflows = readWorkflowsCache().catch(() => null)
+  const cachedWorkflows = await readWorkflowsCache().catch(() => null)
   if (!cachedWorkflows) {
     debug('No cached workflows found, syncing...')
     await syncWorkflows()
