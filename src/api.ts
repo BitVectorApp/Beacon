@@ -34,6 +34,7 @@ async function navigatorApiFetchOnce(pathOrUrl: string, init: RequestInit): Prom
   const headers = new Headers(init.headers)
   headers.set("Authorization", `Bearer ${accessToken}`)
   headers.set("accept", headers.get("accept") ?? "application/json")
+  headers.set("User-Agent", "BitVector navigator-mcp")
 
   if (init.body !== undefined && !headers.has("content-type")) {
     headers.set("content-type", "application/json")
