@@ -1,7 +1,7 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import type { GraydientSkill, GraydientWorkflow } from '@/tools/models/types.js';
-import { getCacheDir } from '@/utils.js';
+import { debug, getCacheDir, warn } from '@/utils.js';
 import { getWorkflows } from '@/cache/workflows.js';
 
 const MANIFEST_PATH = path.join(getCacheDir(), './mapping_manifest.json');
@@ -18,7 +18,7 @@ let manifest: WorkflowSkillMappingManifest = {
 
 export function loadManifest(): WorkflowSkillMappingManifest {
   if (!fs.existsSync(MANIFEST_PATH)) {
-    console.log(`Workflow <-> Skill Manifest not found at ${MANIFEST_PATH}, initializing new manifest.`);
+    debug(`Workflow <-> Skill Manifest not found at ${MANIFEST_PATH}, initializing new manifest.`);
     manifest = { skill_to_workflows: {}, workflow_to_skills: {} };
     saveManifest();
     return manifest;
@@ -29,7 +29,7 @@ export function loadManifest(): WorkflowSkillMappingManifest {
     manifest = JSON.parse(data);
     return manifest;
   } catch (err) {
-    console.error("Failed to load Workflow <-> Skill manifest:", err);
+    warn("Failed to load Workflow <-> Skill manifest:", err);
     return { skill_to_workflows: {}, workflow_to_skills: {} };
   }
 }
@@ -38,7 +38,7 @@ export function saveManifest(): void {
   try {
     fs.writeFileSync(MANIFEST_PATH, JSON.stringify(manifest, null, 2));
   } catch (err) {
-    console.error("Failed to save Workflow <-> Skill manifest:", err);
+    warn("Failed to save Workflow <-> Skill manifest:", err);
   }
 }
 
@@ -86,9 +86,9 @@ export async function scanSkillContent(skill: GraydientSkill): Promise<void> {
   }
 }
 
-export function syncSkills(skills: GraydientSkill[]): void {
+export async function syncSkills(skills: GraydientSkill[]): Promise<void> {
   loadManifest();
-  skills.forEach(scanSkillContent);
+  await Promise.all(skills.map(scanSkillContent));
   saveManifest();
 }
 
