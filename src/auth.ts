@@ -23,6 +23,11 @@ export interface TokenPair {
   refreshExpiresAt?: number
 }
 
+export interface AuthorizationTransaction {
+  state: string
+  authorizationUrl: string
+}
+
 interface NavigatorTokenResponse {
   access_token?: string
   refresh_token?: string
@@ -172,16 +177,59 @@ export async function ensureAuthenticated(options: { interactive?: boolean } = {
   return await performInteractiveLogin()
 }
 
+export function createAuthorizationTransaction(): AuthorizationTransaction {
+  const state = randomBytes(32).toString("base64url")
+  const authorizationUrl = new URL(`${NAVIGATOR_BASE}/auth/login`)
+  authorizationUrl.searchParams.set("clientId", NAVIGATOR_CLIENT_ID)
+  authorizationUrl.searchParams.set("state", state)
+
+  return {
+    state,
+    authorizationUrl: authorizationUrl.toString(),
+  }
+}
+
+export async function completeAuthorizationCallback(
+  callbackUrl: string,
+  transaction: AuthorizationTransaction,
+): Promise<AuthConfig> {
+  const callback = new URL(callbackUrl)
+
+  const isLoopbackHost = callback.hostname === "127.0.0.1" || callback.hostname === "localhost"
+  if (callback.protocol !== "http:" || !isLoopbackHost || callback.pathname !== "/callback") {
+    throw new Error("Authorization callback URL is not a valid Navigator loopback callback")
+  }
+
+  const code = getSingleCallbackParameter(callback, "code")
+  const state = getSingleCallbackParameter(callback, "state")
+  const error = callback.searchParams.get("error")
+
+  if (error) {
+    throw new Error(`Login failed: ${error}`)
+  }
+
+  if (!code) {
+    throw new Error("Authorization callback URL does not contain a code")
+  }
+
+  if (!state || state !== transaction.state) {
+    throw new Error("State mismatch")
+  }
+
+  const authConfig = await exchangeCodeForTokens(code)
+  writeAuthConfig(authConfig)
+  return authConfig
+}
+
 export async function performInteractiveLogin(): Promise<AuthConfig> {
   const { default: open } = await import("open")
   const { waitForOAuthCallback } = await import("./oauth.js")
-  const state = randomBytes(32).toString("base64url")
-  const authUrl = `${NAVIGATOR_BASE}/auth/login?clientId=${encodeURIComponent(NAVIGATOR_CLIENT_ID)}&state=${encodeURIComponent(state)}`
+  const transaction = createAuthorizationTransaction()
 
   debug("Authentication is not valid. Starting Navigator OAuth flow...")
-  await open(authUrl)
-  debug("Attempted to open Navigator OAuth URL. If it does not appear in your browser, copy and paste the following URL: %s", authUrl)
-  const { code } = await waitForOAuthCallback(state)
+  await open(transaction.authorizationUrl)
+  debug("Attempted to open Navigator OAuth URL. If it does not appear in your browser, copy and paste the following URL: %s", transaction.authorizationUrl)
+  const { code } = await waitForOAuthCallback(transaction.state)
   const authConfig = await exchangeCodeForTokens(code)
   writeAuthConfig(authConfig)
   debug("Navigator OAuth completed and tokens were stored")
@@ -226,6 +274,14 @@ function toAuthConfig(raw: unknown, previous?: AuthConfig): AuthConfig {
     // rotation instead of accidentally shrinking it to an hour; on initial login, assume 7 days.
     refreshExpiresAt: refreshExpiresIn ? now + refreshExpiresIn : previous?.refreshExpiresAt ?? now + REFRESH_TOKEN_TTL_MS,
   }
+}
+
+function getSingleCallbackParameter(callback: URL, name: string): string | undefined {
+  const values = callback.searchParams.getAll(name)
+  if (values.length > 1) {
+    throw new Error(`Authorization callback URL contains multiple ${name} parameters`)
+  }
+  return values[0]
 }
 
 function secondsToMs(value: number | undefined): number | undefined {

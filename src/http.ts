@@ -1,6 +1,6 @@
 import http from "node:http"
 import { StreamableHTTPServerTransport, type Transport } from "@/mcp.js"
-import {createNavigatorMcpServer} from "./index.js"
+import {createNavigatorMcpServer} from "./mcpServer.js"
 import {debug, warn} from "./utils.js"
 import { timingSafeEqual } from "node:crypto"
 

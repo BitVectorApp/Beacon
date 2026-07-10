@@ -8,6 +8,9 @@ process.env.XDG_CONFIG_HOME = mkdtempSync(path.join(tmpdir(), "navigator-mcp-tes
 process.env.NAVIGATOR_URL = "https://navigator.test"
 
 const auth = await import("../dist/auth.js")
+const authCli = await import("../dist/authCli.js")
+const cli = await import("../dist/cli.js")
+const server = await import("../dist/server.js")
 const api = await import("../dist/api.js")
 
 function authFile() {
@@ -104,4 +107,125 @@ test("navigatorApiFetch refreshes on 401 and retries once with the new access to
   } finally {
     globalThis.fetch = originalFetch
   }
+})
+
+test("completeAuthorizationCallback exchanges a matching pasted callback URL", async () => {
+  const originalFetch = globalThis.fetch
+  const transaction = auth.createAuthorizationTransaction()
+  const code = "one-time-code"
+
+  globalThis.fetch = async (url, init) => {
+    assert.equal(String(url), "https://navigator.test/api/auth/login/code")
+    assert.deepEqual(JSON.parse(init.body), { code })
+    return new Response(JSON.stringify({ accessToken: "new-access", refreshToken: "new-refresh" }), {
+      status: 200,
+      headers: { "content-type": "application/json" },
+    })
+  }
+
+  try {
+    const config = await auth.completeAuthorizationCallback(
+      `http://127.0.0.1:5555/callback?code=${code}&state=${transaction.state}`,
+      transaction,
+    )
+
+    assert.equal(config.accessToken, "new-access")
+    assert.equal(config.refreshToken, "new-refresh")
+  } finally {
+    globalThis.fetch = originalFetch
+  }
+})
+
+test("completeAuthorizationCallback rejects a pasted callback URL with the wrong state", async () => {
+  const transaction = auth.createAuthorizationTransaction()
+
+  await assert.rejects(
+    auth.completeAuthorizationCallback(
+      "http://127.0.0.1:5555/callback?code=one-time-code&state=wrong-state",
+      transaction,
+    ),
+    /State mismatch/,
+  )
+})
+
+test("completeAuthorizationCallback accepts Navigator's localhost loopback callback", async () => {
+  const originalFetch = globalThis.fetch
+  const transaction = auth.createAuthorizationTransaction()
+
+  globalThis.fetch = async () => new Response(JSON.stringify({ accessToken: "local-access", refreshToken: "local-refresh" }), {
+    status: 200,
+    headers: { "content-type": "application/json" },
+  })
+
+  try {
+    const config = await auth.completeAuthorizationCallback(
+      `http://localhost:5555/callback?code=one-time-code&state=${transaction.state}`,
+      transaction,
+    )
+    assert.equal(config.accessToken, "local-access")
+  } finally {
+    globalThis.fetch = originalFetch
+  }
+})
+
+test("runBrowserAuth reports success after completing local browser authentication", async () => {
+  const output = []
+  let loginCalled = false
+
+  await authCli.runBrowserAuth({
+    performLogin: async () => {
+      loginCalled = true
+    },
+    write: (message) => output.push(message),
+  })
+
+  assert.equal(loginCalled, true)
+  assert.deepEqual(output, ["Authentication completed successfully."])
+})
+
+test("runManualAuth prints the authorization URL and completes the pasted callback", async () => {
+  const output = []
+  const transaction = {
+    state: "expected-state",
+    authorizationUrl: "https://navigator.test/auth/login?state=expected-state",
+  }
+  let receivedCallbackUrl
+
+  await authCli.runManualAuth({
+    createTransaction: () => transaction,
+    completeCallback: async (callbackUrl, receivedTransaction) => {
+      receivedCallbackUrl = callbackUrl
+      assert.equal(receivedTransaction, transaction)
+    },
+    readCallbackUrl: async () => "http://127.0.0.1:5555/callback?code=one-time-code&state=expected-state",
+    write: (message) => output.push(message),
+  })
+
+  assert.equal(receivedCallbackUrl, "http://127.0.0.1:5555/callback?code=one-time-code&state=expected-state")
+  assert.match(output.join("\n"), /https:\/\/navigator\.test\/auth\/login/)
+  assert.match(output.join("\n"), /Authentication completed successfully/)
+})
+
+test("parseCliCommand recognizes auth and auth --manual without starting a server", () => {
+  assert.deepEqual(cli.parseCliCommand(["auth"]), { kind: "auth", manual: false })
+  assert.deepEqual(cli.parseCliCommand(["auth", "--manual"]), { kind: "auth", manual: true })
+  assert.deepEqual(cli.parseCliCommand([]), { kind: "server" })
+  assert.throws(() => cli.parseCliCommand(["auth", "--unexpected"]), /Unknown command/)
+})
+
+test("runNavigatorMcpServer fails fast with non-interactive authentication", async () => {
+  let receivedOptions
+  const warnings = []
+
+  const started = await server.runNavigatorMcpServer({
+    authenticate: async (options) => {
+      receivedOptions = options
+      throw new Error("Authentication required")
+    },
+    warn: (message) => warnings.push(message),
+  })
+
+  assert.equal(started, false)
+  assert.deepEqual(receivedOptions, { interactive: false })
+  assert.match(warnings.join("\n"), /navigator-mcp auth/)
 })

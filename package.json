@@ -6,7 +6,7 @@
   "scripts": {
     "build": "tsup",
     "test": "npm run build && npm run build:test && node --test tests/*.test.mjs",
-    "build:test": "tsup src/auth.ts src/api.ts src/navigatorUpdates.ts src/tools/render/navigatorRenderRequest.ts --format esm --platform node --target node18 --no-splitting --no-config --clean=false",
+    "build:test": "tsup src/auth.ts src/authCli.ts src/cli.ts src/server.ts src/api.ts src/navigatorUpdates.ts src/tools/render/navigatorRenderRequest.ts --format esm --platform node --target node18 --no-splitting --no-config --clean=false",
     "build-run": "npm run build && node dist/index.js",
     "dev": "tsup --watch --onSuccess 'node --env-file=.env dist/index.js'"
   },
