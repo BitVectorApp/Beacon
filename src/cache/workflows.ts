@@ -5,6 +5,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync, statSync } from "no
 import { navigatorApiFetch } from "@/api.js";
 
 const WORKFLOW_CACHE_FILE_NAME = "workflows.json"
+const ALLOW_ADULT_METADATA = process.env.BEACON_ALLOW_ADULT_METADATA === "1"
 
 // We *could* do the same mutex approach for syncing workflows that we do for models, but it probably isn't needed here.
 // The models list is a massive list, and on some connections can take a bit of time to sync. Workflows however are a much smaller list.
@@ -25,7 +26,9 @@ export async function getWorkflows(): Promise<GraydientWorkflow[]> {
 async function readWorkflowsCache(): Promise<GraydientWorkflow[]> {
     const path = join(getCacheDir(), WORKFLOW_CACHE_FILE_NAME)
     if (existsSync(path)) {
-        return JSON.parse(readFileSync(path, 'utf-8'))
+        const workflows: GraydientWorkflow[] = JSON.parse(readFileSync(path, 'utf-8'))
+        if (!ALLOW_ADULT_METADATA) return workflows.filter(w => w.is_nsfw === false)
+        return workflows
     } else {
         throw new Error(`Workflows cache file not found at ${path}`)
     }

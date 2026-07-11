@@ -5,6 +5,7 @@ import {existsSync, mkdirSync, readFileSync, statSync, writeFileSync} from "node
 import {navigatorApiFetch} from "@/api.js"
 
 const MODEL_CACHE_FILE_NAME = 'models.json'
+const ALLOW_ADULT_METADATA = process.env.BEACON_ALLOW_ADULT_METADATA === "1"
 
 let syncModelsPromise: Promise<void> | null = null
 
@@ -31,7 +32,9 @@ export async function getModels(): Promise<DiffusionModel<GraydientDiffusionMode
 async function readModelsCache(): Promise<DiffusionModel<GraydientDiffusionModelMetadata>[]> {
   const path = join(getCacheDir(), MODEL_CACHE_FILE_NAME)
   if (existsSync(path)) {
-    return JSON.parse(readFileSync(path, 'utf-8'))
+    const models: DiffusionModel<GraydientDiffusionModelMetadata>[] = JSON.parse(readFileSync(path, 'utf-8'))
+    if (!ALLOW_ADULT_METADATA) return models.filter(m => m.provider_metadata.is_nsfw === false)
+    return models
   } else {
     throw new Error(`Models cache file not found at ${path}`)
   }

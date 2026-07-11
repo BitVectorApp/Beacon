@@ -6,6 +6,7 @@ import { navigatorApiFetch } from "@/api.js";
 import { syncSkills as mappingSync } from "./mapping_engine.js";
 
 const SKILLS_CACHE_FILE_NAME = "skills.json";
+const ALLOW_ADULT_METADATA = process.env.BEACON_ALLOW_ADULT_METADATA === "1"
 
 export async function getSkills(): Promise<GraydientSkill[]> {
   const cachedSkills = await readSkillsCache().catch(() => null);
@@ -24,7 +25,9 @@ export async function getSkills(): Promise<GraydientSkill[]> {
 async function readSkillsCache(): Promise<GraydientSkill[]> {
     const path = join(getCacheDir(), SKILLS_CACHE_FILE_NAME);
     if (existsSync(path)) {
-        return JSON.parse(readFileSync(path, 'utf-8'));
+        const skills: GraydientSkill[]  = JSON.parse(readFileSync(path, 'utf-8'));
+        if (!ALLOW_ADULT_METADATA) return skills.filter(s => s.is_nsfw === false)
+        return skills
     } else {
         throw new Error(`Skills cache file not found at ${path}`);
     }

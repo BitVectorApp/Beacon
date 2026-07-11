@@ -58,6 +58,7 @@ export interface GraydientWorkflow {
   image_url: string
   version: number
   is_public: boolean
+  is_nsfw?: boolean
   user: GraydientWorkflowUser
   user_id: number
   field_mapping: GraydientWorkflowFieldMapping[]
@@ -160,6 +161,7 @@ export interface GraydientSkill {
   is_open_source: boolean
   is_preinstalled?: boolean
   is_public: boolean
+  is_nsfw?: boolean
   allows_input_media: boolean
   price_cents?: number
   inserted_at: string
