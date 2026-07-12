@@ -1,10 +1,11 @@
 import { navigatorApiFetch } from "@/api.js"
+import { getModels } from "@/cache/models.js"
 import type { McpServer } from "@/mcp.js"
 import type { JobCompletedEvent, JobFailedEvent } from "@/navigatorEvents.js"
 import { navigatorUpdates } from "@/navigatorUpdates.js"
 import { isWorkflow, type GraydientDiffusionRequestParameters } from "@/tools/models/types.js"
 import { ApprovalDeliveryChannel, ApprovalStatus, JobStatus, type ApprovalDeliveryInfo, type ApprovalRequest, type Job, type McpRenderRequestResponse, type Render, type RenderApprovalResult } from "@/tools/render/types.js"
-import { debug, findRenderer } from "@/utils.js"
+import { debug, findRenderer, getWorkflowLoraFamilies } from "@/utils.js"
 import type { CallToolResult, ResourceLink } from "@modelcontextprotocol/sdk/types.js"
 import { setTimeout as delay } from "node:timers/promises"
 import z from "zod"
@@ -21,6 +22,9 @@ interface McpRenderRequest {
   init_video_url?: string | undefined
   is_sensitive?: boolean | undefined
   workflow_parameters?: Record<string, string | number | boolean> | undefined
+  additional_models?: AdditionalModel[] | undefined
+}
+
 interface CompletedRender extends Render {
   flight_time_seconds: number
 }
@@ -30,6 +34,11 @@ const workflowParameterValueSchema = z.union([
   z.number(),
   z.boolean(),
 ])
+
+interface AdditionalModel {
+  name: string
+  strength?: number
+}
 
 const APPROVAL_WAIT_MS = 25_000
 const JOB_TIMEOUT_MS = 5 * 60 * 1000
@@ -363,7 +372,26 @@ async function mcpRequestToGraydientRequest(request: McpRenderRequest): Promise<
   }
 
   const renderer = await findRenderer(request.renderer)
+  let prompt = request.prompt
+  const availableModels = await getModels()
   if (renderer !== undefined) outgoingRequest.model_name = renderer.name; else return undefined
+
+  request.additional_models?.forEach((addedModel) => {
+    const model = availableModels.find(m => m.name === addedModel.name)
+    if (!model) return
+    let allowedFamilies: string[] = []
+    if (isWorkflow(renderer)) {
+      getWorkflowLoraFamilies(renderer).forEach(f => allowedFamilies.push(f))  
+    } else {
+      allowedFamilies.push(renderer.provider_metadata.model_family)
+    }
+    if (!allowedFamilies.includes(model.provider_metadata.model_family)) return
+    if (addedModel.strength !== undefined && addedModel.strength !== 1) {
+      prompt += ` <${addedModel.name}:${addedModel.strength}>`
+    } else {
+      prompt += ` <${addedModel.name}>` // The standard Graydient convention is that if no strength is warranted, leave off the strength and it will be assumed as a strength of 1.
+    }
+  })
 
   if (isWorkflow(renderer)) {
     outgoingRequest.workflow = {
@@ -373,6 +401,7 @@ async function mcpRequestToGraydientRequest(request: McpRenderRequest): Promise<
     if (request.width) outgoingRequest.workflow.parameters!!.width = request.width
     if (request.height) outgoingRequest.workflow.parameters!!.height = request.height
   }
+  outgoingRequest.prompt = prompt
   return outgoingRequest
 }
 
