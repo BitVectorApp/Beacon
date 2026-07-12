@@ -552,6 +552,16 @@ export async function waitForRender(job_id: string, updatesClient = navigatorUpd
       pollRenderJob(job_id, JOB_TIMEOUT_MS, JOB_POLL_INTERVAL_MS, abortController.signal),
     ])
 
+    if (isJobFailedEvent(result) && result.error === "Job has failed, error unknown.") {
+      // Give the WebSocket failure event a slight head start if possible, since error messages are transient and only populate through WebSocket events.
+      const websocketFailure = await Promise.race([
+        failurePromise,
+        delay(3_000, null, { signal: abortController.signal })
+      ])
+
+      return websocketFailure ?? result
+    }
+
     return result
   } finally {
     abortController.abort()

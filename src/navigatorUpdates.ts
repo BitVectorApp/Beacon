@@ -170,8 +170,21 @@ export class NavigatorUpdatesClient {
     const parsed = parseNavigatorEvent(data)
     if (!parsed) return
 
+    debug("Navigator WebSocket event received: ", {
+      classType: parsed.classType,
+      taskId: "task_id" in parsed ? parsed.task_id : undefined,
+      pendingWaits: this.pendingWaits.size
+    })
+
     for (const pendingWait of [...this.pendingWaits]) {
       if (pendingWait.classType !== parsed.classType) continue
+
+      const matched = pendingWait.predicate(parsed)
+      debug("Navigator WebSocket waiter evaluated: ", {
+        classType: parsed.classType,
+        taskId: "task_id" in parsed ? parsed.task_id : undefined,
+        matched
+      })
 
       try {
         if (pendingWait.predicate(parsed)) {
