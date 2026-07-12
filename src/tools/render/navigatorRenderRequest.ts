@@ -1,6 +1,6 @@
 import { navigatorApiFetch } from "@/api.js"
 import type { McpServer } from "@/mcp.js"
-import type { JobFailedEvent } from "@/navigatorEvents.js"
+import type { JobCompletedEvent, JobFailedEvent } from "@/navigatorEvents.js"
 import { navigatorUpdates } from "@/navigatorUpdates.js"
 import { isWorkflow, type GraydientDiffusionRequestParameters } from "@/tools/models/types.js"
 import { ApprovalDeliveryChannel, ApprovalStatus, JobStatus, type ApprovalDeliveryInfo, type ApprovalRequest, type Job, type McpRenderRequestResponse, type Render, type RenderApprovalResult } from "@/tools/render/types.js"
@@ -21,6 +21,8 @@ interface McpRenderRequest {
   init_video_url?: string | undefined
   is_sensitive?: boolean | undefined
   workflow_parameters?: Record<string, string | number | boolean> | undefined
+interface CompletedRender extends Render {
+  flight_time_seconds: number
 }
 
 const workflowParameterValueSchema = z.union([
@@ -140,7 +142,7 @@ export function registerNavigatorRenderRequest(server: McpServer) {
         readOnlyHint: true
       },
     },
-    async (input, ctx) => {
+    async (input, _) => {
       const approvalResponse = await navigatorApiFetch(`/api/mcp/approval-status/${input.request_id}`)
       const approvalRequest = await approvalResponse.json() as ApprovalRequest
       return mapApprovalStatusToToolResult({
@@ -273,6 +275,10 @@ function mapRenderResultToToolResult(event: CompletedRender[] | JobFailedEvent |
         ],
       }
     } else {
+      let wait_time: string | undefined
+      if (event[0] !== undefined) {
+        wait_time = `This request took about ${event[0].flight_time_seconds} seconds to complete!`
+      }
       let resultFeedback = {
         raw_renders: event,
         feedback: `Job completed! There were ${event.length} renders returned.`,
@@ -426,7 +432,7 @@ function getApprovalDeliveryInfo(response: McpRenderRequestResponse): ApprovalDe
   return deliveryInfo
 }
 
-export async function waitForRender(job_id: string, updatesClient = navigatorUpdates): Promise<Render[] | JobFailedEvent | undefined> {
+export async function waitForRender(job_id: string, updatesClient = navigatorUpdates): Promise<CompletedRender[] | JobFailedEvent | undefined> {
   // First, check if the job has already completed (as otherwise the WebSocket poll might incorrectly timeout and trigger a failure)
   debug(`Pre-checking job status for ${job_id}`)
   const initialCheck = await checkRenderJob(job_id)
@@ -475,7 +481,15 @@ export async function waitForRender(job_id: string, updatesClient = navigatorUpd
   ).then((event) => {
     if (!event) return undefined
     debug(`Job debug tracking: Task completed: ${event.task_id}`)
-    return event.renders
+    debug(`Event data: ${JSON.stringify(event)}`)
+    const completedRenders = event.renders.map((r) => {
+      const completionTime = (new Date(event.job.updated_at).getTime() - new Date(event.job.created_at).getTime()) / 1000
+      return {
+        ... r,
+        flight_time_seconds: completionTime
+      }
+    })
+    return completedRenders
   })
 
   try {
@@ -501,7 +515,7 @@ async function pollRenderJob(
   timeoutMs: number,
   intervalMs: number,
   signal: AbortSignal,
-): Promise<Render[] | JobFailedEvent | undefined> {
+): Promise<CompletedRender[] | JobFailedEvent | undefined> {
   const expiresAt = Date.now() + timeoutMs
 
   while (!signal.aborted && Date.now() < expiresAt) {
@@ -519,7 +533,7 @@ async function pollRenderJob(
   return undefined
 }
 
-async function checkRenderJob(job_id: string): Promise<Render[] | JobFailedEvent | null | undefined> {
+async function checkRenderJob(job_id: string): Promise<CompletedRender[] | JobFailedEvent | null | undefined> {
   const metadataResponse = await navigatorApiFetch(`/api/diffusion/jobs/metadata/by-id/${job_id}`)
   const jobResult = (await metadataResponse.json() as { job: Job }).job
 
@@ -536,7 +550,16 @@ async function checkRenderJob(job_id: string): Promise<Render[] | JobFailedEvent
   if (jobResult.status === JobStatus.FINISHED) {
     debug(`Job ${job_id} status check indicated completion, fetching renders`)
     const renderResult = await navigatorApiFetch(`/api/diffusion/jobs/${job_id}/renders`)
-    return await renderResult.json() as Render[]
+    const renders = await renderResult.json() as Render[]
+    const completedRenders = renders.map((r) => {
+      const completionTime = (new Date(jobResult.updated_at).getTime() - new Date(jobResult.created_at).getTime()) / 1000
+      return {
+        ...r,
+        flight_time_seconds: completionTime
+      }
+
+    })
+    return completedRenders
   }
 
   return null
