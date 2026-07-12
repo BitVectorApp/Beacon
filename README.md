@@ -32,7 +32,7 @@ It is intended to be used so that your LLMs/Agents/AI Overlords can generate med
 Beacon requires that you authenticate with your BitVector account in order for the MCP server to fully initialize. In order to do this, run the following command:
 
 ```bash
-npx github:BitVectorApp/Beacon#v1 auth
+npx --allow-git=all github:BitVectorApp/Beacon#v1 auth
 ```
 
 This will open a browser window for you to authenticate through. Once this has been completed, you will be able to start the MCP server as normal.
@@ -40,7 +40,7 @@ This will open a browser window for you to authenticate through. Once this has b
 Note: If you are running Beacon in a headless environment, you'll need to use the manual authentication flow instead:
 
 ```bash
-npx github:BitVectorApp/Beacon#v1 auth --manual
+npx --allow-git=all github:BitVectorApp/Beacon#v1 auth --manual
 ```
 
 With manual mode, the command will output a URL that you can open in a browser to authenticate through. Once you are authenticated, your browser will redirect you back to a page that will likely return your browser's error page.
@@ -61,7 +61,7 @@ By adjusting the above command, you can choose the type of build of Beacon you w
 
 Refer to the `.env.example` file in this repository for a list of available environment variables. The following are the most commonly used ones:
 
-- `MCP_TRANSPORT` - This can be set to either `stdio` (the default), or `http` to change which method Beacon exposes the MCP server on. Some clients may not support `stdio` (browser based clients typically do not support it), in which case you'll want to set this to `http`. In the case of HTTP transport, you'll need to run the server standalone rather than through your normal LLM/Agent harness, such as with `MCP_TRANSPORT=http npx github:BitVectorApp/Beacon#v1`
+- `MCP_TRANSPORT` - This can be set to either `stdio` (the default), or `http` to change which method Beacon exposes the MCP server on. Some clients may not support `stdio` (browser based clients typically do not support it), in which case you'll want to set this to `http`. In the case of HTTP transport, you'll need to run the server standalone rather than through your normal LLM/Agent harness, such as with `MCP_TRANSPORT=http npx --allow-git=all github:BitVectorApp/Beacon#v1`
 - `MCP_HOST` - This can be set to a specific hostname or IP address to bind the MCP server to when in HTTP transport mode (has no effect in `stdio` mode). By default, it will bind to `127.0.0.1` (localhost).
   - Note: When changing the `MCP_HOST` value to any non-loopback value, you will need to set a `MCP_HTTP_BEARER_TOKEN` value to enable authentication, then provide the same token to the client when connecting. Beacon will refuse to start if this value is not set.
 - `MCP_PORT` - This can be set to a specific port to bind the MCP server to when in HTTP transport mode (has no effect in `stdio` mode). By default, it will bind to port `3333`.
@@ -78,7 +78,7 @@ The configuration your client needs depends on the transport mode:
 
 | Mode | What you'll need |
 |------|-----------------|
-| `stdio` | A command to run Beacon (such as `npx --yes github:BitVectorApp/Beacon#v1`), plus any environment variables from the above that you wish to change |
+| `stdio` | A command to run Beacon (such as `npx --allow-git=all --yes github:BitVectorApp/Beacon#v1`), plus any environment variables from the above that you wish to change |
 | `http` | The server URL (default: `http://127.0.0.1:3333/mcp`) and a bearer token (if `MCP_HOST` is non-loopback) |
 
 Refer to your client's documentation for the exact configuration format (most use a JSON file). Here's a quick example that follows the standard MCP server JSON format:
@@ -88,7 +88,7 @@ Refer to your client's documentation for the exact configuration format (most us
   "mcpServers": {
     "beacon": {
       "command": "npx",
-      "args": ["--yes", "github:BitVectorApp/Beacon#v1"]
+      "args": ["--allow-git=all", "--yes", "github:BitVectorApp/Beacon#v1"]
     }
   }
 }
