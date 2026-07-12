@@ -445,14 +445,30 @@ export async function sendRenderRequest(
   const requestResponse = await response.json() as McpRenderRequestResponse
   const deliveryInfo = getApprovalDeliveryInfo(requestResponse)
   debug(`Render approval request ${requestResponse.request_id} submitted; waiting for approval event`)
-  const approvalEvent = await updatesClient.waitForEvent(
-    "render-approval-request-success",
-    (event) => event.approval_request.id === requestResponse.request_id,
-    APPROVAL_WAIT_MS,
-  )
+  const approvalWaitController = new AbortController()
+  let approvalEvent
+  try {
+    approvalEvent = await Promise.race([
+      updatesClient.waitForEvent(
+        "render-approval-request-success",
+        (event) => event.approval_request.id === requestResponse.request_id,
+        APPROVAL_WAIT_MS,
+        { signal: approvalWaitController.signal },
+      ),
+      updatesClient.waitForEvent(
+        "render-approval-request-rejected",
+        (event) => event.approval_request.id === requestResponse.request_id,
+        APPROVAL_WAIT_MS,
+        { signal: approvalWaitController.signal },
+      ),
+    ])
+  } finally {
+    // Whichever approval decision arrives first is terminal (the request can only either be approved or rejected), so remove the other waiter.
+    approvalWaitController.abort()
+  }
 
   if (approvalEvent) {
-    debug(`Render approval request ${requestResponse.request_id} approved via WebSocket event`)
+    debug(`Render approval request ${requestResponse.request_id} resolved via ${approvalEvent.classType} WebSocket event`)
     return {
       approvalRequest: approvalEvent.approval_request,
       request_id: requestResponse.request_id,

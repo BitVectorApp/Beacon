@@ -9,6 +9,11 @@ export interface RenderApprovalRequestSuccessEvent extends NavigatorEventEnvelop
   approval_request: ApprovalRequest
 }
 
+export interface RenderApprovalRequestRejectedEvent extends NavigatorEventEnvelope {
+  classType: "render-approval-request-rejected"
+  approval_request: ApprovalRequest
+}
+
 export interface JobQueuedEvent extends NavigatorEventEnvelope {
   // Navigator has sent the job to Graydient and it is in their queue.
   classType: "task-queued"
@@ -41,6 +46,7 @@ export interface JobFailedEvent extends NavigatorEventEnvelope {
 
 export interface NavigatorEventMap {
   "render-approval-request-success": RenderApprovalRequestSuccessEvent
+  "render-approval-request-rejected": RenderApprovalRequestRejectedEvent
   "task-queued": JobQueuedEvent
   "task-started": JobStartedEvent
   "task-completed": JobCompletedEvent

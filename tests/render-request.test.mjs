@@ -24,6 +24,13 @@ function approvedRequest(id) {
   }
 }
 
+function rejectedRequest(id) {
+  return {
+    ...approvedRequest(id),
+    status: "REJECTED",
+  }
+}
+
 function writeValidAuth() {
   auth.writeAuthConfig({
     accessToken: "access-token",
@@ -39,10 +46,13 @@ test("sendRenderRequest returns WebSocket approval when it arrives before timeou
   writeValidAuth()
 
   const updatesClient = {
-    waitForEvent: async () => ({
-      classType: "render-approval-request-success",
-      approval_request: approvedRequest("request-1"),
-    }),
+    waitForEvent: async (classType) => {
+      if (classType !== "render-approval-request-success") return new Promise(() => {})
+      return {
+        classType,
+        approval_request: approvedRequest("request-1"),
+      }
+    },
   }
 
   globalThis.fetch = async (url, init) => {
@@ -63,6 +73,46 @@ test("sendRenderRequest returns WebSocket approval when it arrives before timeou
 
     assert.equal(result.approvalRequest.id, "request-1")
     assert.equal(result.request_id, "request-1")
+    assert.equal(calls.length, 1)
+    assert.equal(calls[0].url, "https://navigator.test/api/mcp/render-requests")
+  } finally {
+    globalThis.fetch = originalFetch
+  }
+})
+
+test("sendRenderRequest returns WebSocket rejection without polling status", async () => {
+  const originalFetch = globalThis.fetch
+  const calls = []
+  writeValidAuth()
+
+  const updatesClient = {
+    waitForEvent: async (classType) => {
+      if (classType !== "render-approval-request-rejected") return new Promise(() => {})
+      return {
+        classType,
+        approval_request: rejectedRequest("request-rejected"),
+      }
+    },
+  }
+
+  globalThis.fetch = async (url, init) => {
+    calls.push({ url: String(url), method: init?.method ?? "GET" })
+    return new Response(JSON.stringify({
+      request_id: "request-rejected",
+      approval_status: "PENDING_APPROVAL",
+      approval_delivery_status: "DELIVERED",
+      expires_at: new Date(60_000).toISOString(),
+    }), {
+      status: 200,
+      headers: { "content-type": "application/json" },
+    })
+  }
+
+  try {
+    const result = await sendRenderRequest({ model_name: "model", prompt: "prompt" }, updatesClient)
+
+    assert.equal(result.approvalRequest.status, "REJECTED")
+    assert.equal(result.request_id, "request-rejected")
     assert.equal(calls.length, 1)
     assert.equal(calls[0].url, "https://navigator.test/api/mcp/render-requests")
   } finally {
