@@ -33,10 +33,14 @@ const APPROVAL_WAIT_MS = 25_000
 const JOB_TIMEOUT_MS = 5 * 60 * 1000
 const JOB_POLL_INTERVAL_MS = 5_000
 
+const SPYGLASS_APPROVALS_URL = process.env.SPYGLASS_APPROVALS_URL ?? "https://spyglass.bitvector.app/approvals"
+
 const RENDERER_EXPLANATION = `
 The renderer to use for the request. This can either be the name of a workflow, or the name of a model that is a checkpoint type.
 
-For a model, use the \`search_models\` tool to find the name of the model you want to use. Similarly, for a workflow, use the \`search_workflows\` tool to find the name of the workflow you want to use.
+For checkpoint models (typically Stable Diffusion 1.5/XL based), use the \`search_models\` tool to find the name of the model you want to use. Similarly, for a workflow, use the \`search_workflows\` tool to find the name of the workflow you want to use.
+
+You'll almost always want to use a workflow as they use modern diffusion models, and are even capable of more than just rendering images!
 `
 
 const PROMPT_EXPLANATION = `
@@ -59,12 +63,14 @@ export function registerNavigatorRenderRequest(server: McpServer) {
       This tool will allow you to submit a render request on behalf of the user to Navigator.
       Note: Creating a Render is specifically intended to be a "human-in-the-loop" operation.
       When you submit a render request, this acts as a **request** that requires approval from the user.
-      The user will need to approve the request in either Spyglass (the web app) or via Discord (this does require the user to have linked a Discord account).
+      The user will need to approve the request in either Spyglass (the web app, located at ${SPYGLASS_APPROVALS_URL}) or via Discord (this does require the user to have linked a Discord account).
       If the user actively has Spyglass open, the request will be routed to the Spyglass Approvals page. If the user does *not* have Spyglass open,
       the "Vector" bot on Discord will DM the user to approve the request, which will have an inline button to approve the request.
 
       This tool will automatically wait for up to twenty five seconds for the user to approve the request. If the user approves the request in this timeframe,
       the tool will provide a Job ID that you can use with the \`wait_for_render\` tool to poll for the render to complete.
+
+      In the case of this approval, **immediately** use the \`wait_for_render\` tool to poll for the results - **don't** ask the user for confirmation on this, assume this is the desired next step unless they explicitly state otherwise in their original request.
 
       If the user does not approve the request, this tool will return a message advising you to tell the user to approve the request, along with a request ID.
       It will also provide a hint as to where the request may have been sent to. Though, if the hint returns "Discord" then the user can still open Spyglass to approve the request.
@@ -92,17 +98,30 @@ export function registerNavigatorRenderRequest(server: McpServer) {
         init_video_url: z.string().describe('The URL of the initial video to use for the render request, which is used in workflows that are a Video-to-Something (e.g. Video-to-Video) type.').optional(),
         is_sensitive: z.boolean().describe('Whether the resulting render is likely to be not-safe-for-work (NSFW) or not. This has no effect on MCP/LLM based flows, and is just metadata for other facets in the BitVector ecosystem (such as the Spyglass Gallery).').optional(),
         workflow_parameters: z.record(z.string(), workflowParameterValueSchema)
-          .describe('Parameters to pass to a workflow as dynamic key/value pairs. This has no effect on checkpoint models. These are also almost always optional, available parameters can be found via the `get_workflow_metadata` tool.')
+          .describe('Parameters to pass to a workflow as dynamic key/value pairs. This has no effect on checkpoint models. These are also almost always optional, available parameters can be found via the `get_workflow_metadata` tool. Only set parameter values that differ from the workflow\'s defaults.')
           .optional(),
+        additional_models: z.array(z.object({
+          name: z.string().describe('The name of the LoRA to use as an additional model for this request.'),
+           strength: z.number().min(-10).max(10).optional().default(1).describe('The strength of the LoRA to apply, which can be thought of as the "weight of the effect" this LoRA has. The majority of LoRAs act on a scale of 0.0 to 1.0, but a few rare ones may use a larger scale such as "slider" LoRAs. If not specified, uses a strength of 1.0 by default.')
+         }))
+           .describe("An array of additional models (typically LoRAs, but can also support embeddings for SD1.5/SDXL based checkpoints if the user specifically mentions wanting these only.) to use for the request. These can be discovered with the `search_models` tool, filtered by type LORA or EMBEDDING. These MUST match the family (or allowed LoRA families in the case of a workflow) of the renderer being used, non-matched families will be ignored.")
+           .optional()
       })
     },
-    async (input, extra) => {
+    async (input, _) => {
       const request = await mcpRequestToGraydientRequest(input)
       if (request === undefined) return { content: [{ type: "text", text: "Invalid renderer specified" }] }
-      const approvalResult = await sendRenderRequest(request)
-      debug(`Raw approval request response`, { approvalResult })
+      try {
+        const approvalResult = await sendRenderRequest(request)
+        debug(`Raw approval request response`, { approvalResult })
 
-      return mapApprovalStatusToToolResult(approvalResult)
+        return mapApprovalStatusToToolResult(approvalResult)
+        
+      } catch (error) {
+        return {
+          content: [{text: `An error occurred while attempting to submit the Render request: ${error}`, type: "text"}]
+        }
+      }
     }
   )
 
@@ -133,7 +152,7 @@ export function registerNavigatorRenderRequest(server: McpServer) {
     'wait_for_render',
     {
       title: 'Wait for Render Completion',
-      description: 'This tool will wait for a render job to complete and return the result.',
+      description: 'This tool will wait for a render job to complete and return the result. NOTE: If returns a failed result, do not automatically retry it blindly. Instead, if you have an idea of what to try instead, that is fine - but advise the user first to avoid getting in an endless submit->fail->submit-> fail loop.',
       inputSchema: z.object({
         job_id: z.string().describe('The ID of the render job to wait for. This is obtained from the `job_id` field in the response from the `submit_render_request` tool.'),
       }),
@@ -155,11 +174,21 @@ export function registerNavigatorRenderRequest(server: McpServer) {
         if (result) {
           return result
         } else {
+          let text = "No result available. Looks like an unexpected error occurred!"
+          if (isJobFailedEvent(event) && event.error !== undefined) {
+              text += ` Raw error: ${event.raw_error ?? event.error}`
+          }
           return {
-            content: [{
-              type: "text",
-              text: "No result available. Looks like an unexpected error occurred!",
-            }],
+            content: [
+              {
+                type: "text",
+                text
+              },
+              {
+                type: "text",
+                text: "Hint: Do not automatically attempt to resubmit this request. Explain to the user that the request failed, along with any guesses as to why it failed, and then **ask** for permission to resubmit first."
+              }
+            ],
           }
         }
       }
@@ -200,11 +229,21 @@ export function registerNavigatorRenderRequest(server: McpServer) {
         if (result) {
           return result
         } else {
+          let text = "No result available. Looks like an unexpected error occurred!"
+          if (isJobFailedEvent(event) && event.error !== undefined) {
+              text += ` Raw error: ${event.raw_error ?? event.error}`
+          }
           return {
-            content: [{
-              type: "text",
-              text: "No result available. Looks like an unexpected error occurred!",
-            }],
+            content: [
+              {
+                type: "text",
+                text,
+              },
+              {
+                type: "text",
+                text: "Hint: Do not automatically attempt to resubmit this request. Explain to the user that the request failed, along with any guesses as to why it failed, and then **ask** for permission to resubmit first."
+              }
+            ],
           }
         }
 
@@ -217,20 +256,28 @@ export function registerNavigatorRenderRequest(server: McpServer) {
   )
 }
 
-function mapRenderResultToToolResult(event: Render[] | JobFailedEvent | undefined): CallToolResult | undefined {
+function mapRenderResultToToolResult(event: CompletedRender[] | JobFailedEvent | undefined): CallToolResult | undefined {
   if (event !== undefined) {
     // We either caught the failed event, or a render array was returned
     if (isJobFailedEvent(event)) {
       return {
-        content: [{
-          type: "text",
-          text: `This job has failed: ${event.error ?? event.raw_error}`,
-        }],
+        content: [
+          {
+            type: "text",
+            text: `This job has failed: ${event.raw_error ?? event.error}`,
+          },
+          {
+            type: "text",
+            text: "Hint: Do not automatically attempt to resubmit this request. Explain to the user that the request failed, along with any guesses as to why it failed, and then **ask** for permission to resubmit first."
+          }
+        ],
       }
     } else {
       let resultFeedback = {
         raw_renders: event,
         feedback: `Job completed! There were ${event.length} renders returned.`,
+        wait_time,
+        suggestion: "Use Markdown syntax to attempt to inline each Render result (example: `![Alt text](https://...)`). If communicating with the user over a messaging platform, some harnesses might have their own specialized file sending/attachment tool which might be worth checking."
       }
       const renderResources: ResourceLink[] = event.map((render) => ({
         type: "resource_link",
@@ -331,6 +378,10 @@ export async function sendRenderRequest(
     method: "POST",
     body: JSON.stringify(request),
   })
+
+  if (!response.ok) {
+    throw new Error(`Failed to submit Render request! Status code: ${response.status} // Error: ${response.text ?? "No error text available."}`)
+  }
 
   const requestResponse = await response.json() as McpRenderRequestResponse
   const deliveryInfo = getApprovalDeliveryInfo(requestResponse)

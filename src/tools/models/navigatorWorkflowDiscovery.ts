@@ -190,7 +190,7 @@ export function registerNavigatorWorkflowDiscovery(server: McpServer) {
   server.registerTool(
     'get_workflow_metadata',
     {
-      description: 'Retrieve detailed metadata for a specific workflow by its name. This tool provides a more comprehensive view of the workflow, including its fields, full description, and configuration details.',
+      description: 'Retrieve detailed metadata for a specific workflow by its name. This tool provides a more comprehensive view of the workflow, including its fields, full description, and configuration details. It may also present an associated skill - if it does, check the contents of that skill using the `skill_view` tool.',
       annotations: {
         openWorldHint: false,
         idempotentHint: true,
@@ -218,7 +218,7 @@ export function registerNavigatorWorkflowDiscovery(server: McpServer) {
       const associated_skills = enrichWorkflow(workflow).associated_skills ?? []
       let hint = undefined
       if (associated_skills.length > 0) {
-        hint = `This workflow is associated with the following skills: ${associated_skills.join(", ")}. It might be worth using the \`skill_view\` tool to learn more about how these workflows might be used, such as prompting guides/tips.`
+        hint = `This workflow is associated with the following skills: ${associated_skills.join(", ")}. You should use the \`skill_view\` tool to learn more about how these workflows might be used, such as prompting guides/tips.`
       }
       const resultObj: HighLevelWorkflowMetadata & { "hint"?: string | undefined } = {
         name: workflow.name,
