@@ -394,12 +394,36 @@ async function mcpRequestToGraydientRequest(request: McpRenderRequest): Promise<
   })
 
   if (isWorkflow(renderer)) {
+    const validParamNames = new Set(
+      renderer.field_mapping.map((field) => field.local_field)
+    )
+
+    const suppliedParameters = request.workflow_parameters ?? []
+    
+    const invalidParamNames = Object.keys(suppliedParameters)
+      .filter((key) => !validParamNames.has(key))
+
+    if (invalidParamNames.length > 0) {
+      debug("Stripped invalid workflow parameters: ", {
+        workflow: renderer.name,
+        parameters: invalidParamNames
+      })
+    }
+
+    const parameters = Object.fromEntries(
+      Object.entries(suppliedParameters).filter(([key]) =>
+        validParamNames.has(key)
+      )
+    )
+
+    if (request.width && validParamNames.has("width")) parameters.width = request.width
+    if (request.height && validParamNames.has("height")) parameters.height = request.height
+
     outgoingRequest.workflow = {
       workflow_name: renderer.name,
-      parameters: request.workflow_parameters ?? {},
+      parameters
     }
-    if (request.width) outgoingRequest.workflow.parameters!!.width = request.width
-    if (request.height) outgoingRequest.workflow.parameters!!.height = request.height
+
   }
   outgoingRequest.prompt = prompt
   return outgoingRequest
