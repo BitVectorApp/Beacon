@@ -88,12 +88,14 @@ export function getWorkflowLoraSlotCount(workflow: GraydientWorkflow): number {
 export type Renderer = GraydientWorkflow | DiffusionModel<GraydientDiffusionModelMetadata> | undefined
 
 export async function findRenderer(name: string): Promise<Renderer> {
+  // There are signifificantly less Workflows than models - so search these first.
+  const availableWorkflows = await getWorkflows()
+  let workflow = availableWorkflows.find((workflow) => workflow.name === name)
+  if (workflow !== undefined) return workflow
+
   const availableModels = await getModels()
   let model = availableModels.find((model) => model.name === name)
   if (model !== undefined) return model
 
-  const availableWorkflows = await getWorkflows()
-  let workflow = availableWorkflows.find((workflow) => workflow.name === name)
-  if (workflow !== undefined) return workflow
   return undefined
 }
