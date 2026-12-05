@@ -127,6 +127,7 @@ export interface GraydientDiffusionRequestParameters {
   num_images?: number | undefined
   init_image?: string | undefined
   init_video?: string | undefined
+  init_audio?: string | undefined
   sampler_name?: string | undefined
   workflow?: GraydientWorkflowInvocation | undefined
   is_raw_request?: boolean | undefined // Automatically set to true server-side if workflow is provided

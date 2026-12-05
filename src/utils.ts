@@ -1,9 +1,10 @@
-import os from "node:os";
+import os from "node:os"
 import path from "node:path"
+import { stat, readFile } from "node:fs/promises"
 import {WorkflowCapability} from "@/tools/models/types.js"
 import type {DiffusionModel, GraydientDiffusionModelMetadata, GraydientWorkflow} from "@/tools/models/types.js"
-import { getModels } from "@/cache/models.js";
-import { getWorkflows } from "@/cache/workflows.js";
+import { getModels } from "@/cache/models.js"
+import { getWorkflows } from "@/cache/workflows.js"
 
 export function debug(message: string, ...args: unknown[]): void {
   if (process.env.NAVIGATOR_MCP_DEBUG === "1") {
@@ -98,4 +99,61 @@ export async function findRenderer(name: string): Promise<Renderer> {
   if (model !== undefined) return model
 
   return undefined
+}
+
+/**
+ * Allows reading the contents of a resource into a {@link Buffer}, the resource path can be either a file path or an HTTP(s) URL.
+ * @param src The path to read the resource from.
+ * @param max The max size of the resource, if the resource is over this size, it will throw an {@link Error}.
+ * @returns Either a <{Buffer, number, string}> with the resulting resource buffer paired with the size and (estimated) resource name, or throws an {@link Error} in the case of a failure.
+ * @throws {Error} Throws an {@link Error} if the resource failed to fetch (such as the source being a bad path) or if it is too large.
+ */
+export async function readResourceCapped(src: string, max: number): Promise<{buf: Buffer, size: number, name: string}> {
+
+  if (/^https?:\/\//.test(src)) {
+    const res = await fetch(src, { redirect: "follow" })
+    if (!res.ok) throw new Error(`Fetch failed ${res.status}`)
+    if (!res.body) throw new Error(`Fetch failed: Body was null/undefined`)
+
+    const chunks: Buffer[] = []
+    let total = 0
+    for await (const chunk of res.body) {
+      total += chunk.length
+      if (total > max) throw new Error(`The resource at ${src} is too large (> ${max} bytes)`)
+      chunks.push(Buffer.from(chunk))
+    }
+
+    let resourceName: string
+
+    // Try to estimate the name of the resource, by grabbing everything after the last `/`.
+    if (src.lastIndexOf("/") > -1) {
+      let trim = src.indexOf("?")
+      if (trim == -1) trim = src.length // Attempt to strip off query parameters from the end of a URL. Use the string length otherwise for the calculation below.
+      resourceName = src.slice(src.lastIndexOf("/") + 1, trim)
+    } else {
+      resourceName = src
+    }
+
+    return { buf: Buffer.concat(chunks), size: total, name: resourceName }
+  }
+
+  if (src.startsWith("file://")) src = src.replaceAll("file://", "")
+
+  try {
+    const localStat = await stat(src)
+    if (!localStat.isFile()) throw new Error(`The resource at ${src} is not a file.`)
+    if (localStat.size > max) throw new Error(`The file at ${src} is too large (> ${max} bytes)`)
+
+    const buffer = await readFile(src)
+    const size = Buffer.byteLength(buffer)
+
+    if (size > max) {
+      throw new Error(`The file at ${src} is too large (> ${max} bytes)`)
+    }
+
+    return { buf: buffer, size, name: path.basename(src) }
+  } catch (err) {
+    debug(`Failed to read resource at ${src}: ${err}`)
+    throw err
+  }
 }

@@ -97,6 +97,7 @@ export interface Render {
 export enum RenderType {
     IMAGE = 'IMAGE',
     VIDEO = 'VIDEO',
+    AUDIO = 'AUDIO',
 }
 
 export enum JobStatus {

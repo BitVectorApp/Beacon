@@ -20,7 +20,9 @@ interface McpRenderRequest {
   num_images?: number | undefined
   init_image_url?: string | undefined
   init_video_url?: string | undefined
+  init_audio_url?: string | undefined
   is_sensitive?: boolean | undefined
+  category_id?: number | undefined
   workflow_parameters?: Record<string, string | number | boolean> | undefined
   additional_models?: AdditionalModel[] | undefined
 }
@@ -65,6 +67,30 @@ A good natural language prompt, for example, is a medium paragraph that usually 
 - CRITICAL: Never use generic buzzwords like 'photorealistic', 'hyperdetailed', or '4k'. Instead, specify the physical medium (e.g., 'shot on 35mm film, shallow depth of field, natural morning backlight').
 `
 
+const RenderRequestSchema = z.object({
+        renderer: z.string().describe(RENDERER_EXPLANATION),
+        prompt: z.string().describe(PROMPT_EXPLANATION),
+        negative_prompt: z.string().describe('The negative prompt to use for the render request. Not as picky / important as the positive prompt, keywords / tags are usually fine here even for natural language models.').optional(),
+        width: z.number().describe('The width of the render request.').optional(),
+        height: z.number().describe('The height of the render request.').optional(),
+        cfg_scale: z.number().describe('The cfg scale of the render request. For workflows, they typically have sane defaults set (workflows call this parameter "guidance", and is the same thing as cfg scale), and you should only override it if the user indicates this, or you have a very specific reason to do so.').optional(),
+        num_images: z.number().describe('The number of images to render. Checkpoint based models always support multiple images, however workflows may not support multiple images. In that case, this field will be ignored.').optional(),
+        init_image_url: z.string().describe('The URL of the initial image to use for the render request, which is used in workflows that are an Image-to-Something (e.g. Image-to-Image, Image-to-Video) type.').optional(),
+        init_video_url: z.string().describe('The URL of the initial video to use for the render request, which is used in workflows that are a Video-to-Something (e.g. Video-to-Video) type.').optional(),
+        init_audio_url: z.string().describe('The URL of the initial audio to use for the render request, which is used in workflows that are a Audio-to-Something (e.g. Wav-to-Video) type.').optional(),
+        category_id: z.number().describe('The ID of the category to place the resulting renders under. Use the `list_user_categories` tool to discover these.').optional(),
+        is_sensitive: z.boolean().describe('Whether the resulting render is likely to be not-safe-for-work (NSFW) or not. This has no effect on MCP/LLM based flows, and is just metadata for other facets in the BitVector ecosystem (such as the Spyglass Gallery).').optional(),
+        workflow_parameters: z.record(z.string(), workflowParameterValueSchema)
+          .describe('Parameters to pass to a workflow as dynamic key/value pairs. This has no effect on checkpoint models. These are also almost always optional, available parameters can be found via the `get_workflow_metadata` tool. Only set parameter values that differ from the workflow\'s defaults.')
+          .optional(),
+        additional_models: z.array(z.object({
+          name: z.string().describe('The name of the LoRA to use as an additional model for this request.'),
+           strength: z.number().min(-10).max(10).optional().default(1).describe('The strength of the LoRA to apply, which can be thought of as the "weight of the effect" this LoRA has. The majority of LoRAs act on a scale of 0.0 to 1.0, but a few rare ones may use a larger scale such as "slider" LoRAs. If not specified, uses a strength of 1.0 by default.')
+         }))
+           .describe("An array of additional models (typically LoRAs, but can also support embeddings for SD1.5/SDXL based checkpoints if the user specifically mentions wanting these only.) to use for the request. These can be discovered with the `search_models` tool, filtered by type LORA or EMBEDDING. These MUST match the family (or allowed LoRA families in the case of a workflow) of the renderer being used, non-matched families will be ignored.")
+           .optional()
+      })
+
 export function registerNavigatorRenderRequest(server: McpServer) {
   server.registerTool(
     'submit_render_request',
@@ -97,27 +123,7 @@ export function registerNavigatorRenderRequest(server: McpServer) {
         destructiveHint: false,
         readOnlyHint: false
       },
-      inputSchema: z.object({
-        renderer: z.string().describe(RENDERER_EXPLANATION),
-        prompt: z.string().describe(PROMPT_EXPLANATION),
-        negative_prompt: z.string().describe('The negative prompt to use for the render request. Not as picky / important as the positive prompt, keywords / tags are usually fine here even for natural language models.').optional(),
-        width: z.number().describe('The width of the render request.').optional(),
-        height: z.number().describe('The height of the render request.').optional(),
-        cfg_scale: z.number().describe('The cfg scale of the render request. For workflows, they typically have sane defaults set (workflows call this parameter "guidance", and is the same thing as cfg scale), and you should only override it if the user indicates this, or you have a very specific reason to do so.').optional(),
-        num_images: z.number().describe('The number of images to render. Checkpoint based models always support multiple images, however workflows may not support multiple images. In that case, this field will be ignored.').optional(),
-        init_image_url: z.string().describe('The URL of the initial image to use for the render request, which is used in workflows that are an Image-to-Something (e.g. Image-to-Image, Image-to-Video) type.').optional(),
-        init_video_url: z.string().describe('The URL of the initial video to use for the render request, which is used in workflows that are a Video-to-Something (e.g. Video-to-Video) type.').optional(),
-        is_sensitive: z.boolean().describe('Whether the resulting render is likely to be not-safe-for-work (NSFW) or not. This has no effect on MCP/LLM based flows, and is just metadata for other facets in the BitVector ecosystem (such as the Spyglass Gallery).').optional(),
-        workflow_parameters: z.record(z.string(), workflowParameterValueSchema)
-          .describe('Parameters to pass to a workflow as dynamic key/value pairs. This has no effect on checkpoint models. These are also almost always optional, available parameters can be found via the `get_workflow_metadata` tool. Only set parameter values that differ from the workflow\'s defaults.')
-          .optional(),
-        additional_models: z.array(z.object({
-          name: z.string().describe('The name of the LoRA to use as an additional model for this request.'),
-           strength: z.number().min(-10).max(10).optional().default(1).describe('The strength of the LoRA to apply, which can be thought of as the "weight of the effect" this LoRA has. The majority of LoRAs act on a scale of 0.0 to 1.0, but a few rare ones may use a larger scale such as "slider" LoRAs. If not specified, uses a strength of 1.0 by default.')
-         }))
-           .describe("An array of additional models (typically LoRAs, but can also support embeddings for SD1.5/SDXL based checkpoints if the user specifically mentions wanting these only.) to use for the request. These can be discovered with the `search_models` tool, filtered by type LORA or EMBEDDING. These MUST match the family (or allowed LoRA families in the case of a workflow) of the renderer being used, non-matched families will be ignored.")
-           .optional()
-      })
+      inputSchema: RenderRequestSchema
     },
     async (input, _) => {
       const request = await mcpRequestToGraydientRequest(input)
@@ -127,7 +133,7 @@ export function registerNavigatorRenderRequest(server: McpServer) {
         debug(`Raw approval request response`, { approvalResult })
 
         return mapApprovalStatusToToolResult(approvalResult)
-        
+
       } catch (error) {
         return {
           content: [{text: `An error occurred while attempting to submit the Render request: ${error}`, type: "text"}]
@@ -368,6 +374,8 @@ async function mcpRequestToGraydientRequest(request: McpRenderRequest): Promise<
     num_images: request.num_images,
     init_image: request.init_image_url,
     init_video: request.init_video_url,
+    init_audio: request.init_audio_url,
+    category_id: request.category_id,
     is_sensitive: request.is_sensitive,
   }
 
@@ -381,7 +389,7 @@ async function mcpRequestToGraydientRequest(request: McpRenderRequest): Promise<
     if (!model) return
     let allowedFamilies: string[] = []
     if (isWorkflow(renderer)) {
-      getWorkflowLoraFamilies(renderer).forEach(f => allowedFamilies.push(f))  
+      getWorkflowLoraFamilies(renderer).forEach(f => allowedFamilies.push(f))
     } else {
       allowedFamilies.push(renderer.provider_metadata.model_family)
     }
@@ -399,7 +407,7 @@ async function mcpRequestToGraydientRequest(request: McpRenderRequest): Promise<
     )
 
     const suppliedParameters = request.workflow_parameters ?? []
-    
+
     const invalidParamNames = Object.keys(suppliedParameters)
       .filter((key) => !validParamNames.has(key))
 
@@ -652,5 +660,6 @@ function approxMimeTypeForUrl(url: string): string {
   if (url.endsWith(".webp")) return "image/webp"
   if (url.endsWith(".mp4")) return "video/mp4"
   if (url.endsWith(".mp3")) return "audio/mp3"
+  if (url.endsWith(".ogg")) return "audio/ogg"
   return "application/octet-stream"
 }
