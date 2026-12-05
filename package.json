@@ -1,6 +1,6 @@
 {
   "name": "@bitvector/beacon",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "license": "AGPL-3.0-only",
   "description": "Beacon is an MCP server that provides LLMs/AIs access to the BitVector platform.",
   "main": "dist/index.js",
