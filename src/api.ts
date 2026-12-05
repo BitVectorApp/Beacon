@@ -36,7 +36,7 @@ async function navigatorApiFetchOnce(pathOrUrl: string, init: RequestInit): Prom
   headers.set("accept", headers.get("accept") ?? "application/json")
   headers.set("User-Agent", "BitVector navigator-mcp")
 
-  if (init.body !== undefined && !headers.has("content-type")) {
+  if (init.body !== undefined && !(init.body instanceof FormData) && !headers.has("content-type")) {
     headers.set("content-type", "application/json")
   }
 
