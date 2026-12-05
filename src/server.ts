@@ -1,5 +1,5 @@
 import { StdioServerTransport } from "@/mcp.js"
-import { ensureAuthenticated } from "./auth.js"
+import { ensureAuthenticated, startAuthHeartbeat } from "./auth.js"
 import { NAVIGATOR_BASE } from "./api.js"
 import { getSkills } from "./cache/skills.js"
 import { getWorkflows } from "./cache/workflows.js"
@@ -29,6 +29,7 @@ export async function runNavigatorMcpServer(options: NavigatorMcpServerOptions =
   }
 
   navigatorUpdates.start()
+  startAuthHeartbeat()
 
   const workflows = await getWorkflows()
   debug(`Loaded ${workflows.length} workflows`)

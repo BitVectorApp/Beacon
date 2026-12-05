@@ -7,7 +7,10 @@ import { randomBytes } from "node:crypto"
 const AUTH_CONFIG_FILE = "auth.json"
 const ACCESS_TOKEN_SAFETY_MS = 2 * 60 * 1000
 const ACCESS_TOKEN_TTL_MS = 58 * 60 * 1000
-const REFRESH_TOKEN_TTL_MS = 7 * 24 * 60 * 60 * 1000
+// Navigator's /api/auth/refresh does not
+// (yet) return a refresh_expires_in, so this constant approximates the
+// server-side refresh-token window which is currently 30 days at the time of writing.
+const REFRESH_TOKEN_TTL_MS = 30 * 24 * 60 * 60 * 1000
 
 export interface AuthConfig {
   accessToken: string
@@ -149,6 +152,7 @@ export async function refreshTokens(config = getCurrentAuthConfig()): Promise<Au
 
   const refreshed = toAuthConfig(await response.json(), config)
   writeAuthConfig(refreshed)
+  lastSuccessfulRefreshAt = Date.now()
   debug("Navigator tokens refreshed successfully")
   return refreshed
 }
@@ -271,7 +275,7 @@ function toAuthConfig(raw: unknown, previous?: AuthConfig): AuthConfig {
     refreshToken,
     expiresAt: now + (expiresIn ?? ACCESS_TOKEN_TTL_MS),
     // Navigator currently does not return refresh expiry. Keep the existing deadline on refresh-token
-    // rotation instead of accidentally shrinking it to an hour; on initial login, assume 7 days.
+    // rotation instead of accidentally shrinking it to an hour; on initial login, assume 30 days.
     refreshExpiresAt: refreshExpiresIn ? now + refreshExpiresIn : previous?.refreshExpiresAt ?? now + REFRESH_TOKEN_TTL_MS,
   }
 }
@@ -297,4 +301,93 @@ function normalizeStoredAuthConfig(raw: unknown): AuthConfig {
     expiresAt: typeof candidate.expiresAt === "number" ? candidate.expiresAt : 0,
     refreshExpiresAt: typeof candidate.refreshExpiresAt === "number" ? candidate.refreshExpiresAt : 0,
   }
+}
+
+// Auth "heartbeat"
+// Periodically refreshes the token pair while the MCP server is running, so a
+// long-lived Beacon session that goes inactive usage-wise (headless daemons, agent hosts, hospital bedsides...)
+// is less likely to end up with a stale token pair. Because Navigator does not return a
+// refresh_expires_in on refresh, the refresh-token countdown stored locally is
+// just an estimate. It can still fail if that estimate drifts out of sync somehow.
+// (once Navigator returns a fresh refresh_expires_in, which is on my TODO for tweak + deploy, toAuthConfig picks it up
+// automatically and the countdown becomes precise with zero changes here).
+// TODO(Russ): Cleanup this comment once that has been deployed.
+const HEARTBEAT_INTERVAL_MS = 45 * 60 * 1000 // access TTL is 60 min, refresh well inside the safety window
+const HEARTBEAT_RACE_GUARD_MS = 5 * 60 * 1000 // skip a tick if another code path just refreshed
+const REFRESH_ENDGAME_WARN_MS = 48 * 60 * 60 * 1000
+const ENDGAME_THRESHOLD_HOURS = [48, 24, 6, 1]
+const HEARTBEAT_FAILURE_LOG_STREAK = 4 // warn on 1st failure, then every 4th to prevent excessively spamming STDERR.
+
+let heartbeatTimer: ReturnType<typeof setTimeout> | null = null
+let lastSuccessfulRefreshAt = 0
+let heartbeatFailureStreak = 0
+let lastEndgameThresholdIdx = -1
+
+async function heartbeatTick(): Promise<void> {
+  const config = getCurrentAuthConfig()
+
+  if (getAuthStatus(config) === AuthStatus.NOT_AUTHENTICATED) {
+    return // no auth yet, the startup auth needs to do onboarding before we can setup a heartbeat
+  }
+
+  if (Date.now() - lastSuccessfulRefreshAt < HEARTBEAT_RACE_GUARD_MS) {
+    return // ensureAuthenticated just refreshed on-demand; do not race it
+  }
+
+  try {
+    await refreshTokens(config)
+    if (heartbeatFailureStreak > 0) {
+      debug(`Navigator auth heartbeat recovered after ${heartbeatFailureStreak} failed attempt(s)`)
+    }
+    heartbeatFailureStreak = 0
+  } catch (error) {
+    heartbeatFailureStreak += 1
+    if (heartbeatFailureStreak === 1 || heartbeatFailureStreak % HEARTBEAT_FAILURE_LOG_STREAK === 0) {
+      warn(`Navigator auth heartbeat refresh failed (${heartbeatFailureStreak} consecutive): ${String(error)}`)
+    }
+  }
+
+  // Advisory endgame warning: fire once per descending threshold crossing.
+  const remainingMs = getCurrentAuthConfig().refreshExpiresAt - Date.now()
+  const hoursLeft = remainingMs / (60 * 60 * 1000)
+  if (remainingMs >= REFRESH_ENDGAME_WARN_MS) {
+    lastEndgameThresholdIdx = -1 // healthy auth (auto refresh later resets the clock), re-arm
+    return
+  }
+  let idx = -1
+  for (const [i, threshold] of ENDGAME_THRESHOLD_HOURS.entries()) {
+    if (hoursLeft >= threshold) break // thresholds descend, a first miss will end the scan
+    idx = i
+  }
+  if (idx > lastEndgameThresholdIdx) {
+    lastEndgameThresholdIdx = idx
+    warn(`Navigator refresh token enters endgame: ~${Math.max(0, Math.ceil(hoursLeft))}h of horizon remaining (estimated). Run \`navigator-mcp auth\` interactively to reset it before an offline period strands you.`)
+  }
+}
+
+function scheduleHeartbeat(delayMs = HEARTBEAT_INTERVAL_MS): void {
+  // Recursive setTimeout (not setInterval) so overlapping async ticks are
+  // impossible by construction; unref'd so the timer doesn't hold the process
+  // open (stdio exit, CLI runs, and tests can all terminate naturally).
+  heartbeatTimer = setTimeout(() => {
+    void heartbeatTick().finally(() => scheduleHeartbeat())
+  }, delayMs)
+  heartbeatTimer.unref?.()
+}
+
+/** Begin background token upkeep. Safe to call repeatedly; no-op while armed. */
+export function startAuthHeartbeat(): void {
+  if (heartbeatTimer) return
+  heartbeatFailureStreak = 0
+  lastEndgameThresholdIdx = -1
+  debug(`Navigator auth heartbeat armed (refresh every ${HEARTBEAT_INTERVAL_MS / 60000} min)`)
+  scheduleHeartbeat()
+}
+
+/** Disarm the heartbeat. Unused timers are unref'd, so this is hygiene, not necessity. */
+export function stopAuthHeartbeat(): void {
+  if (!heartbeatTimer) return
+  clearTimeout(heartbeatTimer)
+  heartbeatTimer = null
+  debug("Navigator auth heartbeat disarmed")
 }
