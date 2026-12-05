@@ -1,4 +1,5 @@
 import type { GraydientDiffusionRequestParameters } from "@/tools/models/types.js"
+import z from "zod"
 
 export enum ApprovalStatus {
   PENDING_APPROVAL = "PENDING_APPROVAL",
@@ -107,3 +108,17 @@ export enum JobStatus {
     FINISHED = 'FINISHED',
     FAILED = 'FAILED',
 }
+
+// The below fields are all intentionally nullable, they all have occasions where they might be null/omitted.
+export const GraydientCrystalBallDataSchema = z.object({
+  est_secs: z.number().nullish(),
+  fail_prob: z.number().nullish(),
+  limit_secs: z.number().nullish(),
+  max_limit_secs: z.number().nullish(),
+  outcome: z.string().nullish(),
+  reason: z.string().nullish(),
+  workflow: z.string().nullish(),
+  would_halt: z.union([z.boolean(), z.string()]).nullish()
+})
+
+export type GraydientCrystallBallData = z.infer<typeof GraydientCrystalBallDataSchema>

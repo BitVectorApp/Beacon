@@ -4,7 +4,7 @@ import type { McpServer } from "@/mcp.js"
 import type { JobCompletedEvent, JobFailedEvent } from "@/navigatorEvents.js"
 import { navigatorUpdates } from "@/navigatorUpdates.js"
 import { isWorkflow, type GraydientDiffusionRequestParameters } from "@/tools/models/types.js"
-import { ApprovalDeliveryChannel, ApprovalStatus, JobStatus, type ApprovalDeliveryInfo, type ApprovalRequest, type Job, type McpRenderRequestResponse, type Render, type RenderApprovalResult } from "@/tools/render/types.js"
+import { ApprovalDeliveryChannel, ApprovalStatus, GraydientCrystalBallDataSchema, JobStatus, type ApprovalDeliveryInfo, type ApprovalRequest, type Job, type McpRenderRequestResponse, type Render, type RenderApprovalResult } from "@/tools/render/types.js"
 import { debug, findRenderer, getWorkflowLoraFamilies } from "@/utils.js"
 import type { CallToolResult, ResourceLink } from "@modelcontextprotocol/sdk/types.js"
 import { setTimeout as delay } from "node:timers/promises"
@@ -268,6 +268,65 @@ export function registerNavigatorRenderRequest(server: McpServer) {
         // The progress heartbeat has to be killed the millisecond after the job completes, times out, or throws an error, at least according to the spec.
         // Otherwise, clients might disconnect from the server due to a spec violation and could require the user to manually reconnect.
         clearInterval(heartbeat)
+      }
+    }
+  )
+
+  server.registerTool(
+    'predict_render_settings_success',
+    {
+      title: 'Predict Render Settings Success',
+      description: "Uses Graydient's Crystal Ball to make a prediction as to whether a given set of render settings is likely to cause a failure, via a failure probability. Note that a low failure probability does not guarantee success, nor does it make any guarantees about render *quality* either. Crystal Ball only works for workflow-based render requests, it will not work for SDXL/SD1.5 checkpoint-based requests.",
+      annotations: {
+        openWorldHint: true,
+        idempotentHint: true,
+        destructiveHint: false,
+        readOnlyHint: true
+      },
+      inputSchema: RenderRequestSchema
+    },
+    async (input, _) => {
+      const renderer = await findRenderer(input.renderer)
+      if (!isWorkflow(renderer)) {
+        return {
+          content: [{
+            type: "text",
+            text: JSON.stringify({
+              error: `The provided renderer (${input.renderer}) is not a workflow, and is as such not compatible with Crystal Ball.`
+            }, null, 2)
+          }],
+          isError: true
+        }
+      }
+      const request = await mcpRequestToGraydientRequest(input)
+      const res = await navigatorApiFetch("/api/diffusion/graydient/predict", {
+        method: "POST",
+        body: JSON.stringify(request)
+      })
+
+      if (!res.ok) {
+        let message = "Failed to run Crystal Ball prediction."
+        if (res.body) {
+          message = `Failed to run Crystal Ball prediction: ${res.body}.`
+        }
+        return {
+          content: [{
+            type: "text",
+            text: JSON.stringify({
+              message,
+              httpStatusCode: res.status
+            }, null, 2)
+          }],
+          isError: true
+        }
+      }
+
+      const results = GraydientCrystalBallDataSchema.parse(await res.json())
+      return {
+        content: [{
+          type: "text",
+          text: JSON.stringify(results)
+        }]
       }
     }
   )
